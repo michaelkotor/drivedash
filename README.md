@@ -1,8 +1,11 @@
 # drivedash
 
-**A read-only SMART dashboard for macOS.** Every drive parameter comes with a plain-language
-description and explicit green / yellow / red reference ranges — so a number is never shown
-without the context needed to judge it.
+**A SMART dashboard for macOS that explains itself.** Every drive parameter comes with a
+plain-language description and explicit green / yellow / red reference ranges — so a number is
+never shown without the context needed to judge it.
+
+It never writes to your data. The one thing it can ask a drive to do is run a self-test, and
+only when you click the button and authorise it.
 
 ```bash
 brew install smartmontools     # one-time
