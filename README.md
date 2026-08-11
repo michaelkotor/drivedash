@@ -1,5 +1,7 @@
 # drivedash
 
+[![CI](https://github.com/mikhailkotor/drivedash/actions/workflows/ci.yml/badge.svg)](https://github.com/mikhailkotor/drivedash/actions/workflows/ci.yml)
+
 **A SMART dashboard for macOS that explains itself.** Every drive parameter comes with a
 plain-language description and explicit green / yellow / red reference ranges — so a number is
 never shown without the context needed to judge it.
@@ -231,6 +233,24 @@ Two tests keep the driver module honest: one parses its AST and asserts every co
 execute is on a read-only allowlist (`lipo -archs`, `kmutil showloaded`, `kextstat`,
 `codesign -dv`, `pkgutil --check-signature`, `csrutil status`); the other asserts it imports no
 networking module.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request to `main`:
+
+| Job | Does |
+|---|---|
+| **macOS system python** | tests on `/usr/bin/python3` — the interpreter `drivedash.sh` actually picks — plus the launcher and a full run against simulated hardware |
+| **python 3.9 / 3.12 / 3.13** | the supported floor and ceiling, and a check that no dependency file has appeared |
+| **shell and hygiene** | `bash -n`, ShellCheck, executable bits, no personal identifiers, README images present |
+
+The simulated-hardware step is the interesting one: CI has no drives worth inspecting and no
+smartmontools installed, yet the whole acquisition path runs and the assertions are on real
+values — `disk2` must come back `FAILING` with 112 bad sectors, `disk3` must be reached via
+`usbjmicron` after `sat` is rejected, `disk5` must report as asleep.
+
+There is also a step that runs the launcher with `PYTHONHOME=/nonexistent` and a broken
+locale, because that is the failure this project has already hit once.
 
 ## Layout
 

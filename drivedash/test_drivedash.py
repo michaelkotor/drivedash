@@ -789,7 +789,8 @@ class ServerGuards(unittest.TestCase):
     def test_non_loopback_hosts_rejected(self):
         """Closes DNS rebinding: binding to 127.0.0.1 does not stop a remote page whose
         hostname resolves there and whose requests the victim's browser makes."""
-        for h in ("evil.example", "evil.example:8787", "192.168.1.5", "attacker.test:80"):
+        # RFC 5737 / RFC 2606 reserved names, so nothing here resolves anywhere real.
+        for h in ("evil.example", "evil.example:8787", "203.0.113.5", "attacker.test:80"):
             self.assertFalse(self.handler(h)._host_ok(), "should reject Host: %r" % h)
 
 

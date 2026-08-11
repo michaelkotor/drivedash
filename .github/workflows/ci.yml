@@ -1,0 +1,157 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The real-world path: the Python that ships with macOS, which is what drivedash.sh picks
+  # and therefore what most people will actually run it on.
+  system-python:
+    name: macOS system python
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Which interpreter
+        run: /usr/bin/python3 -VV
+
+      - name: Byte-compile
+        run: /usr/bin/python3 -m compileall -q drivedash/
+
+      - name: Tests
+        run: /usr/bin/python3 -m unittest drivedash.test_drivedash -v
+
+      # The simulator supplies stand-in diskutil and smartctl binaries, so the whole
+      # acquisition path runs on a machine with no drives worth inspecting and no
+      # smartmontools installed.
+      - name: Launcher against simulated hardware
+        env:
+          DRIVEDASH_SIM: ${{ github.workspace }}/drivedash/testdata/simulator/scenario-mixed.json
+          DRIVEDASH_SMARTCTL: ${{ github.workspace }}/drivedash/testdata/simulator/smartctl
+        run: |
+          export PATH="$GITHUB_WORKSPACE/drivedash/testdata/simulator:$PATH"
+          ./drivedash.sh --doctor
+          ./drivedash.sh --once
+
+      - name: Simulated drives are actually found
+        env:
+          DRIVEDASH_SIM: ${{ github.workspace }}/drivedash/testdata/simulator/scenario-mixed.json
+          DRIVEDASH_SMARTCTL: ${{ github.workspace }}/drivedash/testdata/simulator/smartctl
+        run: |
+          export PATH="$GITHUB_WORKSPACE/drivedash/testdata/simulator:$PATH"
+          ./drivedash.sh --once --json > payload.json
+          /usr/bin/python3 - <<'PY'
+          import json
+          p = json.load(open("payload.json"))
+          ids = sorted(d["id"] for d in p["drives"])
+          assert ids == ["disk0", "disk2", "disk3", "disk4", "disk5"], ids
+          by = {d["id"]: d for d in p["drives"]}
+          assert by["disk2"]["status"] == "FAILING", by["disk2"]["status"]
+          assert by["disk2"]["bad_sectors"]["total"] == 112
+          assert by["disk3"]["transport"] == "usbjmicron", by["disk3"]["transport"]
+          assert by["disk4"]["smart_available"] is False
+          assert by["disk5"]["power_state"] == "standby"
+          print("simulated machine reported as expected")
+          PY
+
+      - name: Launcher survives a hostile environment
+        env:
+          PYTHONHOME: /nonexistent/python
+          LANG: xx_XX.BROKEN
+          LC_ALL: xx_XX.BROKEN
+          DRIVEDASH_SMARTCTL: ${{ github.workspace }}/drivedash/testdata/simulator/smartctl
+        run: ./drivedash.sh --doctor
+
+  # The floor and the ceiling. The code targets 3.9 so the macOS system interpreter works;
+  # these catch both a 3.10+ syntax slip and a future-version breakage.
+  python-versions:
+    name: python ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-13, python: "3.9" }
+          - { os: macos-latest, python: "3.12" }
+          - { os: macos-latest, python: "3.13" }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: No third-party dependencies
+        run: |
+          if [ -f requirements.txt ] || [ -f pyproject.toml ] || [ -f setup.py ]; then
+            echo "drivedash is meant to run with no pip installs; a dependency file appeared." >&2
+            exit 1
+          fi
+          python -c "import drivedash; print('imports with stdlib only')"
+
+      - name: Tests
+        run: python -m unittest drivedash.test_drivedash
+
+  lint:
+    name: shell and hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: |
+          bash -n drivedash.sh
+          bash -n tools/satsmart-kext.sh
+
+      # shellcheck is preinstalled on the ubuntu runners, so this needs no third-party
+      # action — fitting for a project whose whole point is having no dependencies.
+      - name: ShellCheck
+        run: shellcheck --severity=warning drivedash.sh tools/satsmart-kext.sh
+
+      - name: Executable bits
+        run: |
+          fail=0
+          for f in drivedash.sh tools/satsmart-kext.sh \
+                   drivedash/testdata/simulator/diskutil \
+                   drivedash/testdata/simulator/smartctl; do
+            if [ ! -x "$f" ]; then echo "not executable: $f" >&2; fail=1; fi
+          done
+          exit $fail
+
+      # This repository was split out of a private working tree. A stray home-network
+      # address or absolute home path getting committed is a realistic mistake, and a
+      # cheap one to make impossible.
+      - name: No personal identifiers
+        run: |
+          if git grep -nIE '(192\.168\.[0-9]+\.[0-9]+|/Users/[a-z]+/)' -- \
+               . ':!.github/workflows/ci.yml'; then
+            echo "personal identifiers found in tracked files" >&2
+            exit 1
+          fi
+          echo "clean"
+
+      # Note the lack of a pipe into `while`: that runs the loop in a subshell, so an exit
+      # inside it cannot fail the step. Read from a here-string instead.
+      - name: Screenshots are referenced and present
+        run: |
+          missing=0
+          images=$(grep -oE '!\[[^]]*\]\([^)]+\)' README.md | sed -E 's/.*\((.*)\)/\1/')
+          while read -r f; do
+            [ -z "$f" ] && continue
+            if [ ! -f "$f" ]; then
+              echo "README references a missing image: $f" >&2
+              missing=1
+            fi
+          done <<< "$images"
+          exit $missing
