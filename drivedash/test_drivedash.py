@@ -221,6 +221,35 @@ class HddFixtures(unittest.TestCase):
             self.assertNotIn(spin_only, ids,
                              "attribute %d is spinning-disk only" % spin_only)
 
+    def test_spin_params_are_gated_even_when_the_drive_reports_them(self):
+        """The previous test passed only because the fixture omitted these attributes.
+
+        An SSD that does report a spin-retry count must not have it graded against
+        spinning-disk bands -- it has no spindle. It is still shown, but ungraded, so
+        nothing the drive says is hidden.
+        """
+        def attr(aid, name, raw, value=100, thresh=0):
+            return {"id": aid, "name": name, "value": value, "worst": value,
+                    "thresh": thresh, "flags": {"prefailure": False, "updated_online": True},
+                    "raw": {"value": raw, "string": str(raw)}}
+        doc = {"model_name": "Odd SSD", "rotation_rate": 0, "device": {"protocol": "ATA"},
+               "ata_smart_attributes": {"table": [
+                   attr(5, "Reallocated_Sector_Ct", 0),
+                   attr(10, "Spin_Retry_Count", 0),
+                   attr(191, "G-Sense_Error_Rate", 0),
+                   attr(193, "Load_Cycle_Count", 1000),
+               ]}}
+        d = health.analyze({"id": "x", "dev": "/dev/x", "model": "Odd SSD",
+                            "capacity_bytes": 0, "bus": "SATA", "internal": False,
+                            "smart_available": True, "kind": "ata-ssd",
+                            "temp_history": None, "dtype": None, "raw": doc})
+        by_id = dict((i["id"], i) for i in d["indicators"])
+        for spin_only in (10, 191, 193):
+            self.assertIn(spin_only, by_id, "must still be shown, not hidden")
+            self.assertFalse(by_id[spin_only]["in_catalog"],
+                             "attribute %d must not be graded on an SSD" % spin_only)
+        self.assertTrue(by_id[5]["in_catalog"], "attribute 5 applies to both kinds")
+
     def test_nothing_the_drive_reports_is_hidden(self):
         """Attributes outside the catalogue still appear, marked as ungraded."""
         d = analyze_fixture("hdd-clean.json")
@@ -531,6 +560,81 @@ class SatSmartDriver(unittest.TestCase):
                 imported.add(node.module.split(".")[0])
         for net in ("urllib", "http", "requests", "socket", "ssl", "ftplib"):
             self.assertNotIn(net, imported, "driver.py must not import %s" % net)
+
+
+class Robustness(unittest.TestCase):
+    """One odd drive must never take out the rest of the page."""
+
+    JUNK = {
+        "id": "d", "dev": "/dev/d", "model": "m", "capacity_bytes": 0, "bus": "USB",
+        "internal": False, "smart_available": True, "kind": "ata-hdd",
+        "temp_history": None, "dtype": None,
+        "raw": {"ata_smart_attributes": {"table": [
+            {"id": 5},                                                  # no raw, no value
+            {"id": None, "raw": {"value": 1}},                          # null id
+            {"id": 194, "value": None, "worst": None, "thresh": None,
+             "raw": {"value": None}},                                   # all null
+            {"id": 9, "value": 100, "worst": 100, "thresh": 0,
+             "raw": {"value": "notanint"}},                             # wrong type
+        ]}},
+    }
+
+    def test_malformed_attribute_table_does_not_raise(self):
+        d = health.analyze(dict(self.JUNK))
+        self.assertEqual(d["status"], C.OK)
+
+    def test_non_numeric_raw_is_informational_not_a_crash(self):
+        d = health.analyze(dict(self.JUNK))
+        poh = [i for i in d["indicators"] if i["id"] == 9][0]
+        self.assertEqual(poh["band"], C.INFO)
+        self.assertNotIn("hours", poh["raw_display"])   # no arithmetic on a string
+
+    def test_band_for_refuses_to_compare_non_numbers(self):
+        bands = [C.Band(C.GREEN, None, 1, "x"), C.Band(C.RED, 1, None, "y")]
+        for v in ("str", [], {}, object()):
+            self.assertEqual(C.band_for(bands, v), C.INFO)
+
+    def test_booleans_are_not_treated_as_numbers(self):
+        bands = [C.Band(C.GREEN, None, 1, "x"), C.Band(C.RED, 1, None, "y")]
+        self.assertEqual(C.band_for(bands, True), C.INFO)
+
+    def test_one_unanalysable_drive_does_not_blank_the_others(self):
+        from drivedash import server
+        good = dict(self.JUNK, id="good")
+        bad = dict(self.JUNK, id="bad", raw={"ata_smart_attributes": None})
+        orig = health.analyze
+        try:
+            health.analyze = lambda d: (_ for _ in ()).throw(ValueError("boom")) \
+                if d["id"] == "bad" else orig(d)
+            out = [server._analyze(good), server._analyze(bad)]
+        finally:
+            health.analyze = orig
+        self.assertEqual(len(out), 2)
+        self.assertEqual(out[1]["status"], "UNKNOWN")
+        self.assertIn("could not interpret", out[1]["smart_reason"])
+        self.assertFalse(out[1]["smart_available"])
+
+
+class ServerGuards(unittest.TestCase):
+    """The action routes are reachable from any page in the browser, so they are gated."""
+
+    def handler(self, host="127.0.0.1"):
+        from drivedash import server
+
+        class Fake(server.Handler):
+            def __init__(self):          # bypass BaseHTTPRequestHandler's socket setup
+                self.headers = {"Host": host}
+        return Fake()
+
+    def test_loopback_hosts_accepted(self):
+        for h in ("127.0.0.1", "127.0.0.1:8787", "localhost", "localhost:1", "[::1]:5", ""):
+            self.assertTrue(self.handler(h)._host_ok(), "should accept Host: %r" % h)
+
+    def test_non_loopback_hosts_rejected(self):
+        """Closes DNS rebinding: binding to 127.0.0.1 does not stop a remote page whose
+        hostname resolves there and whose requests the victim's browser makes."""
+        for h in ("evil.example", "evil.example:8787", "192.168.1.5", "attacker.test:80"):
+            self.assertFalse(self.handler(h)._host_ok(), "should reject Host: %r" % h)
 
 
 class Payload(unittest.TestCase):

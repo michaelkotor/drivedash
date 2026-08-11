@@ -33,6 +33,11 @@ BAND_TO_STATUS = {INFO: OK, GREEN: OK, YELLOW: WARNING, RED: FAILING}
 # --------------------------------------------------------------------------- formatting
 
 def _fmt_num(n):
+    # Drives are not obliged to be sensible. smartctl's schema says raw values are integers,
+    # but a hand-written fixture or an unusual firmware can put anything here, and a display
+    # helper is no place to raise.
+    if not isinstance(n, (int, float)) or isinstance(n, bool):
+        return str(n)
     if isinstance(n, float) and n != int(n):
         return "%.1f" % n
     return "{:,}".format(int(n))
@@ -54,8 +59,15 @@ def format_band(band, unit=""):
 
 
 def band_for(bands, value):
-    """Which band does value fall in? Returns a level string."""
+    """Which band does value fall in? Returns a level string.
+
+    A value that is not a number cannot be placed on a scale, so it is reported as
+    informational rather than compared -- comparing a str to an int would raise, and one odd
+    attribute should never be able to take down the display.
+    """
     if bands is INFORMATIONAL or not bands or value is None:
+        return INFO
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
         return INFO
     for b in bands:
         lo_ok = b.lo is None or value >= b.lo
@@ -176,7 +188,8 @@ class Param(object):
         if value is None:
             return "-"
         base = _fmt_num(value)
-        if self.humanize:
+        # Humanizers do arithmetic (bytes, hours, temperatures); only feed them numbers.
+        if self.humanize and isinstance(value, (int, float)) and not isinstance(value, bool):
             extra = self.humanize(value)
             if extra != base:
                 return "%s (%s)" % (base, extra)

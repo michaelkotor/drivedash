@@ -96,7 +96,7 @@ def _ata_grading_value(attr_id, entry, doc):
     return rv
 
 
-def _ata_indicators(doc):
+def _ata_indicators(doc, kind="ata-hdd"):
     table = (doc.get("ata_smart_attributes") or {}).get("table") or []
     out = []
     seen = set()
@@ -104,6 +104,12 @@ def _ata_indicators(doc):
 
     # Catalogued parameters first, in catalogue order.
     for p in C.ATA_PARAMS:
+        if kind not in p.kind_scope:
+            # Out of scope for this kind of drive: an SSD has no spindle to retry or heads
+            # to park, so our bands for those do not apply to it. Deliberately not added to
+            # `seen`, so if the drive reports the attribute anyway it still falls through to
+            # the uncatalogued pass below and is shown ungraded rather than hidden.
+            continue
         entry = by_id.get(p.id)
         if not entry:
             continue
@@ -512,7 +518,7 @@ def analyze(drive):
         return result
 
     kind = drive["kind"]
-    indicators = _nvme_indicators(doc) if kind == "nvme" else _ata_indicators(doc)
+    indicators = _nvme_indicators(doc) if kind == "nvme" else _ata_indicators(doc, kind)
     result["indicators"] = indicators
     result["bad_sectors"] = _bad_sectors(indicators, kind)
 

@@ -44,9 +44,18 @@ kext_version() {
 }
 
 latest_backup() {
+    # No `ls | head`: under `set -o pipefail` head exits at the first line, ls is killed by
+    # SIGPIPE with status 141, and the pipeline reports failure -- which here would mean
+    # "no backup exists" and block a restore. Whether it trips depends on pipe buffering,
+    # which is exactly the kind of thing not to rely on in a recovery path.
     [[ -d $BACKUP_DIR ]] || return 1
-    # shellcheck disable=SC2012
-    ls -1dt "$BACKUP_DIR"/SATSMARTDriver-*.kext 2>/dev/null | head -1
+    local newest="" f
+    for f in "$BACKUP_DIR"/SATSMARTDriver-*.kext; do
+        [[ -d $f ]] || continue
+        [[ -z $newest || $f -nt $newest ]] && newest="$f"
+    done
+    [[ -n $newest ]] || return 1
+    printf '%s\n' "$newest"
 }
 
 verify_bundle() {  # verify_bundle <path> -> prints the signing authority, fails if unsigned

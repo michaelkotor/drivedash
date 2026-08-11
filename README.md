@@ -167,7 +167,7 @@ woken, which is also why auto-refresh is off by default.
 python3 -m unittest drivedash.test_drivedash -v
 ```
 
-Four groups worth knowing about:
+Five groups worth knowing about:
 
 **Catalogue integrity** — every parameter must have a real description, bands must be contiguous
 and non-overlapping, and every value must land in some band. A parameter with no description
@@ -185,6 +185,15 @@ unverified surface, and a drive without self-test support says so.
 **Driver states** — including the one found by actually uninstalling the extension: *removed but
 still loaded*. Between an uninstall and the next reboot the old copy stays resident, so USB SMART
 keeps working and a naive check calls it healthy — the most misleading thing the panel could say.
+
+**Robustness** — that one drive DriveDash cannot interpret does not blank the page for the
+others, that a non-numeric attribute value is reported as informational rather than raising,
+and that `kind_scope` is enforced even when a drive reports an attribute that does not apply
+to it (an SSD with a spin-retry count shows it ungraded, rather than graded against
+spinning-disk bands).
+
+**Server guards** — the action routes are reachable from any page in the browser, so they
+check `X-DriveDash`, validate paths, and reject a non-loopback `Host` (DNS rebinding).
 
 Two tests keep the driver module honest: one parses its AST and asserts every command it can
 execute is on a read-only allowlist (`lipo -archs`, `kmutil showloaded`, `kextstat`,

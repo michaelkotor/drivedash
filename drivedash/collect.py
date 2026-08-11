@@ -272,7 +272,13 @@ def collect_all(smartctl=None, max_workers=4):
     results = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
         futs = dict((ex.submit(collect_one, smartctl, d), d) for d in disks)
-        for f in concurrent.futures.as_completed(futs, timeout=180):
+        try:
+            done = list(concurrent.futures.as_completed(futs, timeout=180))
+        except concurrent.futures.TimeoutError:
+            # Report whatever finished rather than failing the whole page. A wedged USB
+            # bridge should cost you one drive, not the dashboard.
+            done = [f for f in futs if f.done()]
+        for f in done:
             d = futs[f]
             try:
                 results.append(f.result())

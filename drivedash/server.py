@@ -32,17 +32,46 @@ from . import __version__
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 
+def _analyze(drive):
+    """Analyze one drive, never letting it take the others down with it.
+
+    collect.py already isolates per-drive collection failures; without the same guard here
+    all of that care is undone one layer up, and a single odd drive turns the whole page
+    into a 500 with nothing rendered.
+    """
+    try:
+        return health.analyze(drive)
+    except Exception as e:
+        return {
+            "id": drive.get("id", "?"), "dev": drive.get("dev", "?"),
+            "model": drive.get("model", "Unknown"),
+            "capacity_bytes": drive.get("capacity_bytes", 0),
+            "bus": drive.get("bus", ""), "internal": drive.get("internal", False),
+            "kind": drive.get("kind", "ata-hdd"),
+            "smart_available": False,
+            "smart_reason": ("DriveDash could not interpret this drive's SMART data: %s. "
+                             "The other drives on this page are unaffected." % e),
+            "power_state": drive.get("power_state", "active"),
+            "indicators": [], "bad_sectors": None, "selftests": None,
+            "error_log": {"count": 0, "entries": []},
+            "health_score": None, "secondary_gauge": None, "temp_history": None,
+            "status": "UNKNOWN",
+            "findings": [{"level": "INFO", "title": "Could not be analyzed",
+                          "detail": str(e)}],
+        }
+
+
 def build_payload(fixture=None):
     now = datetime.datetime.now().isoformat(timespec="seconds")
     if fixture:
         # Comma-separated, so a demo or a screenshot can show several drives at once.
         paths = [f.strip() for f in fixture.split(",") if f.strip()]
-        drives = [health.analyze(collect.load_fixture(f, index=i))
+        drives = [_analyze(collect.load_fixture(f, index=i))
                   for i, f in enumerate(paths)]
         smartctl_version = "fixture"
     else:
         smartctl = collect.find_smartctl()
-        drives = [health.analyze(d) for d in collect.collect_all(smartctl)]
+        drives = [_analyze(d) for d in collect.collect_all(smartctl)]
         smartctl_version = _smartctl_version(smartctl)
     return {
         "generated_at": now,
@@ -77,7 +106,21 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _host_ok(self):
+        """Reject requests whose Host is not loopback.
+
+        Binding to 127.0.0.1 keeps other machines out, but not a remote page that resolves
+        its own hostname to 127.0.0.1 and has the victim's browser make the request (DNS
+        rebinding). The browser sends the attacker's hostname in Host, so checking it closes
+        that door.
+        """
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+        return host in ("127.0.0.1", "localhost", "::1", "")
+
     def do_POST(self):
+        if not self._host_ok():
+            self._send(403, json.dumps({"error": "forbidden"}).encode("utf-8"))
+            return
         if self.path.split("?", 1)[0] != "/api/open":
             self._send(404, b"not found", "text/plain; charset=utf-8")
             return
@@ -99,6 +142,9 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(resp).encode("utf-8"))
 
     def do_GET(self):
+        if not self._host_ok():
+            self._send(403, b"forbidden", "text/plain; charset=utf-8")
+            return
         path = self.path.split("?", 1)[0]
 
         if path == "/api/drives":
@@ -279,7 +325,7 @@ def main(argv=None):
 
 def _drives_for_driver():
     try:
-        return [health.analyze(d) for d in collect.collect_all(collect.find_smartctl())]
+        return [_analyze(d) for d in collect.collect_all(collect.find_smartctl())]
     except Exception:
         return []
 
