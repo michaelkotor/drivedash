@@ -660,6 +660,117 @@ class StartingSelfTests(unittest.TestCase):
             self.assertEqual(shlex.split(selftest._quote(s)), [s])
 
 
+class SimulatedMachine(unittest.TestCase):
+    """End-to-end against simulated hardware.
+
+    The fixture tests feed a captured document straight to health.analyze, which skips the
+    entire acquisition layer -- enumeration, transport probing, exit-status handling, standby
+    detection. That layer is where the awkward hardware lives, and it is exactly the part
+    that cannot be exercised without a drive plugged in.
+
+    So these tests plug one in: testdata/simulator/ provides stand-in `diskutil` and
+    `smartctl` binaries driven by a scenario file, and DriveDash discovers them the same way
+    it discovers real drives. The scenario describes five drives chosen to cover the paths
+    that real hardware here cannot reach.
+    """
+
+    SIM = os.path.join(DATA, "simulator")
+    SCENARIO = os.path.join(SIM, "scenario-mixed.json")
+
+    @classmethod
+    def setUpClass(cls):
+        if not os.access(os.path.join(cls.SIM, "smartctl"), os.X_OK):
+            raise unittest.SkipTest("simulator is not executable")
+        # Collected once: a full run probes every transport on every drive, which is a lot of
+        # subprocesses to repeat per test method. The result is read-only here.
+        env = dict(os.environ)
+        try:
+            os.environ["DRIVEDASH_SIM"] = cls.SCENARIO
+            os.environ["PATH"] = cls.SIM + os.pathsep + os.environ.get("PATH", "")
+            cls.drives = dict(
+                (d["id"], health.analyze(d))
+                for d in collect.collect_all(os.path.join(cls.SIM, "smartctl")))
+        finally:
+            os.environ.clear()
+            os.environ.update(env)
+
+    def test_every_simulated_disk_is_found(self):
+        self.assertEqual(sorted(self.drives), ["disk0", "disk2", "disk3", "disk4", "disk5"])
+
+    def test_internal_nvme_needs_no_transport(self):
+        d = self.drives["disk0"]
+        self.assertEqual(d["kind"], "nvme")
+        self.assertTrue(d["smart_available"])
+        self.assertIsNone(d["transport"], "a direct device must not need a -d flag")
+
+    def test_usb_disk_is_reached_through_its_bridge_transport(self):
+        d = self.drives["disk2"]
+        self.assertTrue(d["smart_available"])
+        self.assertEqual(d["transport"], "sat")
+        self.assertEqual(d["kind"], "ata-hdd")
+
+    def test_values_survive_the_whole_pipeline(self):
+        """The point of the exercise: put known values on a simulated drive and check the
+        program finds them, through enumeration, probing, parsing and grading."""
+        d = self.drives["disk2"]
+        self.assertEqual(d["bad_sectors"],
+                         {"reallocated": 96, "pending": 8, "offline": 8, "total": 112})
+        self.assertEqual(d["status"], C.FAILING)
+        by_id = dict((i["id"], i) for i in d["indicators"])
+        self.assertEqual(by_id[197]["raw"], 8)
+        self.assertEqual(by_id[197]["band"], C.RED)
+
+    def test_sct_temperature_history_is_read(self):
+        """Only reachable with a device attached, so no fixture ever covered it."""
+        self.assertEqual(self.drives["disk2"]["temp_history"],
+                         {"min": 19, "max": 58, "avg": 41})
+
+    def test_a_bridge_that_answers_identity_but_stalls_is_rejected(self):
+        """The two-gate rule. Some enclosures return identity then never produce an
+        attribute table; accepting that would render an empty table as 'all clear', which
+        is worse than reporting no SMART at all."""
+        d = self.drives["disk3"]
+        self.assertTrue(d["smart_available"])
+        self.assertEqual(d["transport"], "usbjmicron",
+                         "must skip the transport that returned no attribute table")
+        self.assertTrue(d["indicators"], "must have real data, not an empty table")
+
+    def test_an_enclosure_macos_cannot_open_is_explained_not_failed(self):
+        d = self.drives["disk4"]
+        self.assertFalse(d["smart_available"])
+        self.assertEqual(d["status"], C.UNKNOWN, "no SMART is not a failing drive")
+        self.assertIn("IOUSBMassStorageDriver", d["smart_reason"])
+
+    def test_a_sleeping_drive_is_reported_as_asleep(self):
+        self.assertEqual(self.drives["disk5"]["power_state"], "standby")
+
+    def test_one_unreadable_drive_does_not_affect_the_others(self):
+        self.assertTrue(self.drives["disk0"]["smart_available"])
+        self.assertTrue(self.drives["disk2"]["smart_available"])
+        self.assertFalse(self.drives["disk4"]["smart_available"])
+
+    def test_smartctl_can_be_overridden(self):
+        """Without this the well-known Homebrew paths always win, so the app ran the real
+        smartctl against simulated device nodes and reported the internal drive's data for
+        every one of them."""
+        env = dict(os.environ)
+        try:
+            os.environ["DRIVEDASH_SMARTCTL"] = os.path.join(self.SIM, "smartctl")
+            self.assertEqual(collect.find_smartctl(), os.path.join(self.SIM, "smartctl"))
+            os.environ["DRIVEDASH_SMARTCTL"] = "/nonexistent/smartctl"
+            with self.assertRaises(collect.SmartctlMissing):
+                collect.find_smartctl()
+        finally:
+            os.environ.clear()
+            os.environ.update(env)
+
+    def test_the_driver_panel_sees_the_simulated_usb_drives(self):
+        drv = driver.status(list(self.drives.values()))
+        self.assertEqual(drv["usb_drives"], 4)
+        self.assertEqual(drv["usb_with_smart"], 3)
+        self.assertEqual(drv["usb_without_smart"], 1)
+
+
 class ServerGuards(unittest.TestCase):
     """The action routes are reachable from any page in the browser, so they are gated."""
 

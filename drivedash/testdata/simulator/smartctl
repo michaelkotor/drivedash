@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""A stand-in for `smartctl`, driven by the same scenario file as the simulated diskutil.
+
+It answers the invocations DriveDash makes -- `--json=c -a`, `-i`, `-l scttemp`, `-n standby`,
+`--version` -- from captured documents, per device and per `-d` transport.
+
+The point is to exercise the parts of DriveDash that real fixtures cannot reach: enumeration,
+transport probing, the rule that a transport only counts when it returns identity *and* real
+data, standby handling, and the exit-status conventions smartctl uses. Those are the paths
+where the awkward hardware lives, and until now nothing tested them.
+
+Scenario keys per disk, all optional:
+
+    smart          {transport: fixture.json}   "" means no -d flag was given
+    identity_only  [transport, ...]            answers -i but stalls on -a, like a real
+                                               bridge that half-implements pass-through
+    standby        true                        report the drive as spun down
+    open_fails     true                        every transport fails at device open, which
+                                               is what macOS does for USB without the kext
+"""
+
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.dirname(HERE)
+
+# smartctl's exit status is a bitmask; bit 0 is a command-line/open error, bit 1 a device
+# open failure. DriveDash checks `rc & 3`, so the simulator has to be faithful about it.
+EXIT_OPEN_FAILED = 2
+
+
+def scenario():
+    path = os.environ.get("DRIVEDASH_SIM")
+    if not path:
+        sys.stderr.write("DRIVEDASH_SIM is not set\n")
+        sys.exit(2)
+    with open(path) as fh:
+        return json.load(fh)
+
+
+def emit(doc, rc=0, messages=None):
+    doc = dict(doc)
+    sm = dict(doc.get("smartctl") or {})
+    sm.setdefault("version", [7, 5])
+    sm["exit_status"] = rc
+    if messages:
+        sm["messages"] = [{"string": m, "severity": "error"} for m in messages]
+    doc["smartctl"] = sm
+    sys.stdout.write(json.dumps(doc))
+    return rc
+
+
+def main(argv):
+    if "--version" in argv or "-V" in argv:
+        sys.stdout.write("smartctl 7.5 2025-04-30 r5714 [Darwin simulated] (simulator)\n")
+        return 0
+
+    sc = scenario()
+    disks = sc.get("disks", {})
+
+    dtype = ""
+    if "-d" in argv:
+        dtype = argv[argv.index("-d") + 1]
+
+    dev = argv[-1]
+    ident = os.path.basename(dev).lstrip("r")
+    disk = disks.get(ident)
+    if disk is None:
+        return emit({}, 2, ["Smartctl open device: %s failed: No such file or directory" % dev])
+
+    # macOS without the SAT SMART kext: every transport fails when the device is opened.
+    if disk.get("open_fails"):
+        return emit({}, EXIT_OPEN_FAILED,
+                    ["Smartctl open device: %s failed: Operation not supported by device" % dev])
+
+    if "-n" in argv and disk.get("standby"):
+        return emit({}, EXIT_OPEN_FAILED,
+                    ["Device is in STANDBY mode, exit(2)"])
+
+    smart = disk.get("smart") or {}
+    if dtype not in smart:
+        return emit({}, EXIT_OPEN_FAILED,
+                    ["Smartctl open device: %s [%s] failed: Not a device of type '%s'"
+                     % (dev, dtype or "auto", dtype or "auto")])
+
+    with open(os.path.join(DATA, smart[dtype])) as fh:
+        doc = json.load(fh)
+
+    # A bridge that answers identity then stalls: identity is returned, but the attribute
+    # table never arrives. DriveDash must refuse to treat that as a working transport,
+    # because grading an empty table as "all clear" is worse than reporting no SMART.
+    if dtype in (disk.get("identity_only") or []):
+        doc.pop("ata_smart_attributes", None)
+        doc.pop("nvme_smart_health_information_log", None)
+
+    if "-i" in argv and "-a" not in argv:
+        for k in ("ata_smart_attributes", "nvme_smart_health_information_log",
+                  "ata_smart_self_test_log", "ata_smart_error_log"):
+            doc.pop(k, None)
+
+    if "-l" in argv and "scttemp" in argv:
+        doc = {"ata_sct_temperature_history": disk.get("scttemp", {})}
+
+    return emit(doc, 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,69 @@
+{
+  "_comment": [
+    "A machine with four drives, chosen so that every awkward acquisition path is covered:",
+    "an internal NVMe that needs no -d flag, a USB disk reachable only through a specific",
+    "bridge transport, a USB disk whose bridge answers identity but stalls on attributes,",
+    "and a USB disk macOS refuses to open at all. Values here are asserted on directly by",
+    "the integration tests, so changing them will fail the suite."
+  ],
+
+  "disks": {
+    "disk0": {
+      "info": {
+        "MediaName": "SIM NVMe 512G",
+        "Size": 500107862016,
+        "BusProtocol": "PCI-Express",
+        "Internal": true,
+        "SolidState": true
+      },
+      "smart": { "": "nvme-no-selftest.json" }
+    },
+
+    "disk2": {
+      "info": {
+        "MediaName": "SIM USB HDD 4TB",
+        "Size": 4000787030016,
+        "BusProtocol": "USB",
+        "Internal": false,
+        "SolidState": false
+      },
+      "smart": { "sat": "hdd-bad-sectors.json" },
+      "scttemp": { "lifetime_min": 19, "lifetime_max": 58, "table": [30, 34, 41, 58] }
+    },
+
+    "disk3": {
+      "info": {
+        "MediaName": "SIM Half-Baked Bridge",
+        "Size": 2000398934016,
+        "BusProtocol": "USB",
+        "Internal": false,
+        "SolidState": false
+      },
+      "smart": { "sat": "hdd-clean.json", "usbjmicron": "hdd-clean.json" },
+      "identity_only": ["sat"]
+    },
+
+    "disk4": {
+      "info": {
+        "MediaName": "SIM Opaque Enclosure",
+        "Size": 1000204886016,
+        "BusProtocol": "USB",
+        "Internal": false,
+        "SolidState": false
+      },
+      "open_fails": true
+    },
+
+    "disk5": {
+      "info": {
+        "MediaName": "SIM Sleeping Disk",
+        "Size": 8001563222016,
+        "BusProtocol": "USB",
+        "Internal": false,
+        "SolidState": false
+      },
+      "smart": { "sat": "hdd-clean.json" },
+      "standby": true
+    }
+  }
+}

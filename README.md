@@ -187,11 +187,19 @@ instead of being woken, which is also why auto-refresh is off by default.
 python3 -m unittest drivedash.test_drivedash -v
 ```
 
-Six groups worth knowing about:
+Seven groups worth knowing about:
 
 **Catalogue integrity** — every parameter must have a real description, bands must be contiguous
 and non-overlapping, and every value must land in some band. A parameter with no description
 fails the suite; describing them is the point of the tool, so it is enforced.
+
+**Simulated hardware** — `drivedash/testdata/simulator/` provides stand-in `diskutil` and
+`smartctl` binaries driven by a scenario file, so the acquisition layer can be tested against
+drives that are not plugged in. Fixtures alone skip enumeration, transport probing and
+standby handling entirely, which is where awkward hardware causes trouble. The mixed scenario
+covers an internal NVMe, a USB disk reachable only through one bridge transport, a bridge that
+answers identity then stalls, an enclosure macOS cannot open, and a sleeping drive. You can
+run the app against it too — see `drivedash/testdata/simulator/README.md`.
 
 **Fixtures** — the HDD paths run against captured `smartctl --json` documents in
 `drivedash/testdata/`, each isolating one judgement: bad sectors fail, age alone never fails,
@@ -238,6 +246,7 @@ drivedash/
   server.py               HTTP server, action routes and CLI
   static/                 the UI
   testdata/               fixtures + their generator
+    simulator/            stand-in diskutil and smartctl for end-to-end tests
   test_drivedash.py
 tools/
   satsmart-kext.sh        back up / remove / restore the kernel extension

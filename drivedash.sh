@@ -92,11 +92,19 @@ fi
 
 # --------------------------------------------------------------------------- smartctl
 
-SMARTCTL=""
-for cand in /opt/homebrew/sbin/smartctl /opt/homebrew/bin/smartctl \
-            /usr/local/sbin/smartctl /usr/local/bin/smartctl; do
-    [[ -x $cand ]] && { SMARTCTL="$cand"; break; }
-done
+# Mirrors collect.find_smartctl, override included -- otherwise --doctor would report a
+# different binary from the one actually used, which is worse than not reporting at all.
+SMARTCTL="${DRIVEDASH_SMARTCTL:-}"
+if [[ -n $SMARTCTL && ! -x $SMARTCTL ]]; then
+    echo "error: DRIVEDASH_SMARTCTL is set to '$SMARTCTL', which is not executable." >&2
+    exit 3
+fi
+if [[ -z $SMARTCTL ]]; then
+    for cand in /opt/homebrew/sbin/smartctl /opt/homebrew/bin/smartctl \
+                /usr/local/sbin/smartctl /usr/local/bin/smartctl; do
+        [[ -x $cand ]] && { SMARTCTL="$cand"; break; }
+    done
+fi
 [[ -z $SMARTCTL ]] && SMARTCTL="$(command -v smartctl 2>/dev/null || true)"
 
 if [[ -z $SMARTCTL ]]; then

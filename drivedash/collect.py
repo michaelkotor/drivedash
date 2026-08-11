@@ -41,6 +41,16 @@ class SmartctlMissing(Exception):
 
 
 def find_smartctl():
+    # An explicit choice wins over discovery. Without this the well-known Homebrew paths are
+    # always preferred, so putting a different smartctl earlier on PATH has no effect -- which
+    # is surprising in general, and specifically defeats the test simulator.
+    override = os.environ.get("DRIVEDASH_SMARTCTL")
+    if override:
+        if os.path.isfile(override) and os.access(override, os.X_OK):
+            return override
+        raise SmartctlMissing(
+            "DRIVEDASH_SMARTCTL is set to %r, which is not an executable file." % override)
+
     for p in SMARTCTL_SEARCH:
         if os.path.isfile(p) and os.access(p, os.X_OK):
             return p
