@@ -718,6 +718,53 @@ function renderPanels(d, host) {
 
 /* ------------------------------------------------------------------ self-tests */
 
+/* An extended test is hours of the drive being busy, so it is confirmed rather than
+   one-click, and the confirmation states what it will actually cost. */
+function confirmRun(box, acts, run, d, t) {
+  if (box.querySelector(".confirm")) return;
+  run.disabled = true;
+
+  var c = el("div", "confirm");
+  c.appendChild(el("div", "confirm-q",
+    "Start the " + t.name.toLowerCase() + " self-test on " + d.model + "?"));
+  c.appendChild(el("div", "confirm-note",
+    "Estimated " + (t.duration || "unknown duration") + ". The drive stays usable but "
+    + "slower, and the test keeps running inside the drive even if you unplug it. You can "
+    + "abort it at any time. macOS will ask for your administrator password."));
+
+  var row = el("div", "step-actions");
+  row.appendChild(btn("Start test", "primary", function () {
+    while (c.firstChild) c.removeChild(c.firstChild);
+    c.appendChild(el("div", "confirm-note", "Waiting for authorisation…"));
+    fetch("/api/selftest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-DriveDash": "1" },
+      body: JSON.stringify({ drive: d.id, test: t.key, action: "start" })
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      while (c.firstChild) c.removeChild(c.firstChild);
+      if (res.error) {
+        c.appendChild(el("div", "confirm-note bad", res.error));
+        run.disabled = false;
+        return;
+      }
+      c.appendChild(el("div", "confirm-note good",
+        res.name + " self-test started. Its progress appears above; the result lands in the "
+        + "history below when it finishes."));
+      setTimeout(load, 2000);
+    }).catch(function (e) {
+      while (c.firstChild) c.removeChild(c.firstChild);
+      c.appendChild(el("div", "confirm-note bad", String(e)));
+      run.disabled = false;
+    });
+  }));
+  row.appendChild(btn("Cancel", "", function () {
+    c.parentNode.removeChild(c);
+    run.disabled = false;
+  }));
+  c.appendChild(row);
+  box.appendChild(c);
+}
+
 function renderSelfTests(d, host) {
   var s = d.selftests || {};
 
@@ -736,6 +783,19 @@ function renderSelfTests(d, host) {
       cards.appendChild(card("Test running", (100 - s.status.remaining_percent) + "%", "info",
         "A self-test is in progress. It runs inside the drive — you can keep using the disk, "
         + "and unplugging only pauses it."));
+      var stop = el("div", "step-actions");
+      stop.appendChild(btn("Abort test", "", function () {
+        fetch("/api/selftest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-DriveDash": "1" },
+          body: JSON.stringify({ drive: d.id, action: "abort" })
+        }).then(function (r) { return r.json(); }).then(function (res) {
+          toast(host, res.error || "Self-test aborted. The drive simply stops scanning.",
+                !!res.error);
+          setTimeout(load, 1500);
+        });
+      }));
+      cards.appendChild(stop);
     } else {
       cards.appendChild(card("Last result", s.status.string || "—",
         s.status.passed === false ? "red" : "green", ""));
@@ -755,8 +815,11 @@ function renderSelfTests(d, host) {
 
   host.appendChild(el("div", "section-title", "Tests this drive supports"));
   host.appendChild(el("p", "sect-note",
-    "DriveDash is read-only and will not start a test for you. Each test runs inside the drive "
-    + "itself; these are the commands to start one."));
+    "Each test runs inside the drive itself, using its own firmware. Your data is not "
+    + "modified — an extended test is a read scan. The drive stays usable while it runs, "
+    + "just slower, and it can be aborted at any time. Starting one needs administrator "
+    + "access, which macOS asks for in its own dialog."));
+
   s.types.forEach(function (t) {
     var box = el("div", "test-card");
     var head = el("div", "test-head");
@@ -764,6 +827,17 @@ function renderSelfTests(d, host) {
     if (t.duration) head.appendChild(el("span", "test-dur", "~" + t.duration));
     box.appendChild(head);
     box.appendChild(el("div", "test-desc", t.description));
+
+    var acts = el("div", "step-actions");
+    var run = btn("Run " + t.name.toLowerCase() + " test", "", function () {
+      confirmRun(box, acts, run, d, t);
+    });
+    if (s.status && s.status.running) {
+      run.disabled = true;
+      run.title = "A self-test is already running on this drive.";
+    }
+    acts.appendChild(run);
+    box.appendChild(acts);
     box.appendChild(el("code", "test-cmd", t.command));
     host.appendChild(box);
   });

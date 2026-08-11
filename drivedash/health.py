@@ -342,8 +342,9 @@ def _duration(minutes):
 def _selftests(doc, kind, poh, dev, dtype):
     """Everything the drive says about testing itself.
 
-    DriveDash never starts a test -- it is read-only -- so this reports what the drive
-    supports, what it has already run, and the command to start one yourself.
+    Reports what the drive supports, how long each test takes, what it has already run, and
+    the command to start one by hand. Actually issuing the command lives in selftest.py --
+    this module only reads.
     """
     out = {
         "supported": False, "unsupported_reason": None, "types": [],

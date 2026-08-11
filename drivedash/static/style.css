@@ -317,6 +317,17 @@ table.plain td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
 }
 #refresh:hover { background: var(--row-hover); }
 #refresh:disabled { opacity: .5; cursor: default; }
+.btn:disabled { opacity: .45; cursor: default; }
+
+/* self-test confirmation */
+.confirm {
+  margin: 9px 0 0; padding: 11px 13px; border-radius: 7px;
+  background: var(--track); border-left: 3px solid var(--accent);
+}
+.confirm-q { font-weight: 600; margin-bottom: 5px; }
+.confirm-note { font-size: 11px; color: var(--fg-dim); line-height: 1.5; }
+.confirm-note.good { color: var(--green); }
+.confirm-note.bad { color: var(--red); }
 
 .steps { display: flex; flex-direction: column; gap: 8px; max-width: 82ch; }
 .step {

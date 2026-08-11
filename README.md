@@ -64,7 +64,14 @@ actually matters:
 A drive can show a long, clean self-test history and still never have had its media read. Only
 the *extended* test reads every sector.
 
-`drivedash` never starts a test — it shows you the command and you decide.
+You can start one from here, or copy the command and run it yourself. Each test carries its
+real duration read from the drive, and starting one asks for confirmation first — an extended
+test is hours of the disk being busy, which is not a one-click decision.
+
+A self-test is the drive scanning itself with its own firmware: **your data is not modified**,
+an extended test is a read pass, and it can be aborted at any moment. It runs inside the drive,
+so it survives unplugging. macOS asks for administrator authorisation in its own dialog;
+`drivedash` never sees your password.
 
 ## SMART over USB
 
@@ -157,9 +164,19 @@ otherwise.
 Any view is linkable: `#/driver`, `#/disk4/selftests`, `#/disk4/indicators/ata.5` (which expands
 that parameter and scrolls to it).
 
-**Read-only.** Nothing writes to a drive, starts a test, or installs anything. Sleeping drives
-are left alone — it passes `-n standby` so a spun-down disk reports as asleep instead of being
-woken, which is also why auto-refresh is off by default.
+### What it can and cannot do
+
+**It never writes to your data**, and it never installs anything. Everything on the dashboard
+comes from `smartctl` reads.
+
+There is exactly one thing it can tell a drive to do: **start or abort a self-test**, and only
+when you click the button and authorise it. That is a read scan the drive performs on itself —
+no data is modified and it can be aborted at any time — but it is an instruction rather than a
+query, so it is treated as one: confirmed in the UI, the device resolved from DriveDash's own
+enumeration rather than from the request, and authorised through macOS's own dialog.
+
+Sleeping drives are left alone — it passes `-n standby` so a spun-down disk reports as asleep
+instead of being woken, which is also why auto-refresh is off by default.
 
 ## Tests
 
@@ -167,7 +184,7 @@ woken, which is also why auto-refresh is off by default.
 python3 -m unittest drivedash.test_drivedash -v
 ```
 
-Five groups worth knowing about:
+Six groups worth knowing about:
 
 **Catalogue integrity** — every parameter must have a real description, bands must be contiguous
 and non-overlapping, and every value must land in some band. A parameter with no description
@@ -192,6 +209,10 @@ and that `kind_scope` is enforced even when a drive reports an attribute that do
 to it (an SSD with a spin-retry count shows it ungraded, rather than graded against
 spinning-disk bands).
 
+**Starting self-tests** — that the key the UI sends matches the one the backend accepts (a
+drift there fails silently as "unknown test"), and that crafted device paths, transports and
+test names are refused before anything reaches a command line.
+
 **Server guards** — the action routes are reachable from any page in the browser, so they
 check `X-DriveDash`, validate paths, and reject a non-loopback `Host` (DNS rebinding).
 
@@ -210,6 +231,7 @@ drivedash/
   health.py               grading, statuses, scores
   driver.py               SAT SMART kext detection and install guidance
   fetch.py                the pinned driver download (the only networking here)
+  selftest.py             starting and aborting self-tests (the only drive commands)
   server.py               HTTP server, action routes and CLI
   static/                 the UI
   testdata/               fixtures + their generator

@@ -12,7 +12,7 @@ import os
 import unittest
 
 from . import catalog as C
-from . import collect, driver, fetch, health
+from . import collect, driver, fetch, health, selftest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "testdata")
@@ -613,6 +613,51 @@ class Robustness(unittest.TestCase):
         self.assertEqual(out[1]["status"], "UNKNOWN")
         self.assertIn("could not interpret", out[1]["smart_reason"])
         self.assertFalse(out[1]["smart_available"])
+
+
+class StartingSelfTests(unittest.TestCase):
+    """The one place DriveDash commands a drive rather than reading from it."""
+
+    def test_test_keys_match_what_the_ui_sends(self):
+        """The UI sends the key the catalogue advertises; if the two drift, the button
+        silently fails with 'unknown test'. This caught exactly that."""
+        advertised = set(k for k, _n, _f, _d in health.TEST_TYPES)
+        self.assertEqual(advertised, set(selftest.TESTS),
+                         "health.TEST_TYPES and selftest.TESTS must agree")
+
+    def test_flags_are_the_ones_smartctl_understands(self):
+        self.assertEqual(selftest.TESTS["extended"]["flag"], "long")
+        self.assertEqual(selftest.TESTS["short"]["flag"], "short")
+
+    def test_rejects_anything_but_a_real_device_path(self):
+        for dev in ("/dev/disk4; rm -rf /", "/dev/disk4' ; touch /tmp/x ; '",
+                    "/etc/passwd", "", "disk4", "/dev/../etc/passwd", "/dev/disk4 extra"):
+            with self.assertRaises(selftest.SelfTestError):
+                selftest._validate(dev, None, "short")
+
+    def test_rejects_a_crafted_transport(self):
+        for dtype in ("sat; evil", "sat`id`", "sat$(id)", "sat|x", "a" * 33):
+            with self.assertRaises(selftest.SelfTestError):
+                selftest._validate("/dev/disk4", dtype, "short")
+
+    def test_rejects_an_unknown_test(self):
+        for t in ("destroy", "erase", "", None, "LONG"):
+            with self.assertRaises(selftest.SelfTestError):
+                selftest._validate("/dev/disk4", None, t)
+
+    def test_accepts_legitimate_input(self):
+        for dev in ("/dev/disk0", "/dev/disk12", "/dev/rdisk4"):
+            for dtype in (None, "sat", "sat,12", "usbjmicron,x"):
+                for t in selftest.TESTS:
+                    selftest._validate(dev, dtype, t)   # must not raise
+
+    def test_shell_quoting_neutralises_quotes(self):
+        self.assertEqual(selftest._quote("a'b"), "'a'\\''b'")
+        self.assertTrue(selftest._quote("/dev/disk4").startswith("'"))
+        # Whatever goes in, the result is a single shell word.
+        import shlex
+        for s in ("a'b", "; rm -rf /", "$(id)", "`id`", "x y"):
+            self.assertEqual(shlex.split(selftest._quote(s)), [s])
 
 
 class ServerGuards(unittest.TestCase):

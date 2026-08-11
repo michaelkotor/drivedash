@@ -1,9 +1,14 @@
 """Local HTTP server and CLI entry point.
 
-Binds 127.0.0.1 on an ephemeral port. Nothing here can modify a drive: no route writes to
-storage, starts a test, or installs anything.
+Binds 127.0.0.1 on an ephemeral port. No route writes to your data or installs anything.
 
-There is one side-effecting route, POST /api/open, and it only ever hands something to
+POST /api/selftest commands a drive: it starts or aborts a self-test. A self-test is a read
+scan the drive performs on itself and can be aborted at any time, but it is an instruction
+rather than a query, so it is gated twice -- the device is resolved from DriveDash's own
+enumeration rather than from the request, and macOS asks for administrator authorisation in
+its own dialog before anything runs.
+
+The other side-effecting route is POST /api/open, and it only ever hands something to
 macOS's `open`: reveal a file in Finder, open a System Settings pane, open one of the listed
 download pages, or hand a signature-verified package to Apple's Installer (which does its own
 authentication, in its own window). Because the server listens on localhost, every one of
@@ -26,7 +31,7 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import collect, driver, fetch, health
+from . import collect, driver, fetch, health, selftest
 from . import __version__
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -117,11 +122,41 @@ class Handler(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
         return host in ("127.0.0.1", "localhost", "::1", "")
 
+    def _selftest(self, body):
+        """Start or abort a self-test.
+
+        The device path is resolved from DriveDash's own enumeration by drive id -- never
+        taken from the request -- so nothing the page sends can name a device we did not
+        already find ourselves.
+        """
+        want = body.get("drive")
+        try:
+            smartctl = collect.find_smartctl()
+            drives = collect.collect_all(smartctl)
+        except Exception as e:
+            return 500, {"error": str(e)}
+
+        match = [d for d in drives if d["id"] == want]
+        if not match:
+            return 400, {"error": "No such drive on this machine."}
+        d = match[0]
+
+        try:
+            if body.get("action") == "abort":
+                return 200, selftest.abort(smartctl, d["dev"], d.get("dtype"), d["model"])
+            return 200, selftest.start(smartctl, d["dev"], d.get("dtype"),
+                                       body.get("test"), d["model"])
+        except selftest.SelfTestError as e:
+            return 400, {"error": str(e)}
+        except Exception as e:
+            return 500, {"error": str(e)}
+
     def do_POST(self):
         if not self._host_ok():
             self._send(403, json.dumps({"error": "forbidden"}).encode("utf-8"))
             return
-        if self.path.split("?", 1)[0] != "/api/open":
+        route = self.path.split("?", 1)[0]
+        if route not in ("/api/open", "/api/selftest"):
             self._send(404, b"not found", "text/plain; charset=utf-8")
             return
         # Same-origin only. The server listens on localhost, so any page in the browser could
@@ -136,7 +171,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, json.dumps({"error": "bad request"}).encode("utf-8"))
             return
         try:
-            code, resp = _do_open(self, body)
+            if route == "/api/selftest":
+                code, resp = self._selftest(body)
+            else:
+                code, resp = _do_open(self, body)
         except Exception as e:
             code, resp = 500, {"error": str(e)}
         self._send(code, json.dumps(resp).encode("utf-8"))
