@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DriveDash</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<div id="app">
+  <aside id="sidebar">
+    <div class="side-title">Diagnostics</div>
+    <nav id="drive-list"></nav>
+    <div class="side-foot">
+      <label class="chk"><input type="checkbox" id="autopoll"> Auto-refresh (60s)</label>
+      <p class="hint">Off by default: reading SMART wakes a sleeping drive.</p>
+    </div>
+  </aside>
+
+  <main id="main">
+    <header id="drive-head"></header>
+
+    <div id="toolbar">
+      <div class="filter-group" data-filter="type">
+        <button class="fbtn active" data-value="">Any Type</button>
+        <button class="fbtn" data-value="pre-fail">Pre-Fail</button>
+        <button class="fbtn" data-value="life-span">Life-Span</button>
+      </div>
+      <span class="sep"></span>
+      <div class="filter-group" data-filter="status">
+        <button class="fbtn active" data-value="">Any Status</button>
+        <button class="fbtn" data-value="OK">OK</button>
+        <button class="fbtn" data-value="WARNING">WARNING</button>
+        <button class="fbtn" data-value="FAILING">FAILING</button>
+        <button class="fbtn" data-value="FAILED">FAILED</button>
+      </div>
+      <input type="search" id="search" placeholder="Search parameters">
+    </div>
+
+    <div id="content"></div>
+  </main>
+</div>
+
+<footer id="statusbar">
+  <span id="last-checked">Loading&hellip;</span>
+  <span id="versions"></span>
+  <button id="refresh">Refresh</button>
+</footer>
+
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,73 @@
+{
+ "json_format_version": [
+  1,
+  0
+ ],
+ "smartctl": {
+  "version": [
+   7,
+   5
+  ],
+  "exit_status": 0,
+  "messages": []
+ },
+ "device": {
+  "name": "/dev/disk9",
+  "info_name": "/dev/disk9",
+  "type": "nvme",
+  "protocol": "NVMe"
+ },
+ "model_name": "APPLE SSD AP0512Q",
+ "serial_number": "DEMO-0000-0011",
+ "firmware_version": "499.0.9",
+ "user_capacity": {
+  "blocks": 976773168,
+  "bytes": 500107862016
+ },
+ "nvme_total_capacity": 500107862016,
+ "logical_block_size": 512,
+ "nvme_optional_admin_commands": {
+  "value": 4,
+  "firmware_download": true,
+  "self_test": false,
+  "format_nvm": false,
+  "security_send_receive": false
+ },
+ "smart_status": {
+  "passed": true,
+  "nvme": {
+   "value": 0
+  }
+ },
+ "temperature": {
+  "current": 34
+ },
+ "spare_available": {
+  "current_percent": 100,
+  "threshold_percent": 99
+ },
+ "endurance_used": {
+  "current_percent": 4
+ },
+ "power_cycle_count": 476,
+ "power_on_time": {
+  "hours": 4415
+ },
+ "nvme_smart_health_information_log": {
+  "critical_warning": 0,
+  "temperature": 34,
+  "available_spare": 100,
+  "available_spare_threshold": 99,
+  "percentage_used": 4,
+  "data_units_read": 397523313,
+  "data_units_written": 234222283,
+  "host_reads": 7167634640,
+  "host_writes": 4381650268,
+  "controller_busy_time": 0,
+  "power_cycles": 476,
+  "power_on_hours": 4415,
+  "unsafe_shutdowns": 49,
+  "media_errors": 0,
+  "num_err_log_entries": 0
+ }
+}

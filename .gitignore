@@ -1,0 +1,18 @@
+# Kext backups taken by tools/satsmart-kext.sh (contain a signed binary)
+drivedash-kext-backup/
+*.kext
+
+# Driver packages downloaded by the app
+*.pkg
+*.dmg
+*.zip
+
+# macOS / Python / editors
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.idea/
+.vscode/
+*.swp
