@@ -119,7 +119,8 @@ do_status() {
 do_backup() {
     [[ -d $KEXT ]] || die "nothing to back up: $KEXT does not exist"
     mkdir -p "$BACKUP_DIR"
-    local dest="$BACKUP_DIR/SATSMARTDriver-$(kext_version "$KEXT")-$(date -u +%Y%m%dT%H%M%SZ).kext"
+    local dest
+    dest="$BACKUP_DIR/SATSMARTDriver-$(kext_version "$KEXT")-$(date -u +%Y%m%dT%H%M%SZ).kext"
 
     say "Copying $KEXT"
     say "     to $dest"
