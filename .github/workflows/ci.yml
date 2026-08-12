@@ -3,8 +3,10 @@ name: CI
 on:
   push:
     branches: [main]
+  # No `branches:` filter here on purpose: a PR against any base branch should still get a
+  # CI run, not just ones targeting main. Do not reintroduce one.
   pull_request:
-    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -82,7 +84,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-13, python: "3.9" }
+          - { os: macos-latest, python: "3.9" }
           - { os: macos-latest, python: "3.12" }
           - { os: macos-latest, python: "3.13" }
     steps:
@@ -101,7 +103,7 @@ jobs:
           python -c "import drivedash; print('imports with stdlib only')"
 
       - name: Tests
-        run: python -m unittest drivedash.test_drivedash
+        run: python -m unittest drivedash.test_drivedash -v
 
   lint:
     name: shell and hygiene
