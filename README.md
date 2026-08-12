@@ -292,6 +292,8 @@ Run the tests before opening a PR. If you have hardware this project has not see
 helium drive, an SSD with unusual attributes — a captured `smartctl --json=c -a` document in
 `drivedash/testdata/` is the most useful contribution there is.
 
+Working with an AI coding agent? See `AGENTS.md` for the agent-facing version of these rules.
+
 ## Licence
 
 [MIT](LICENSE).
