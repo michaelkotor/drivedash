@@ -151,6 +151,7 @@ jobs:
           images=$(grep -oE '!\[[^]]*\]\([^)]+\)' README.md | sed -E 's/.*\((.*)\)/\1/')
           while read -r f; do
             [ -z "$f" ] && continue
+            case "$f" in http://*|https://*) continue ;; esac
             if [ ! -f "$f" ]; then
               echo "README references a missing image: $f" >&2
               missing=1

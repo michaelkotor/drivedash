@@ -1,6 +1,6 @@
 # drivedash
 
-[![CI](https://github.com/mikhailkotor/drivedash/actions/workflows/ci.yml/badge.svg)](https://github.com/mikhailkotor/drivedash/actions/workflows/ci.yml)
+[![CI](https://github.com/michaelkotor/drivedash/actions/workflows/ci.yml/badge.svg)](https://github.com/michaelkotor/drivedash/actions/workflows/ci.yml)
 
 **A SMART dashboard for macOS that explains itself.** Every drive parameter comes with a
 plain-language description and explicit green / yellow / red reference ranges — so a number is
