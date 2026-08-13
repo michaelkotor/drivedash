@@ -7,7 +7,8 @@ var state = {
   filters: { type: "", status: "" },
   search: "",
   expanded: {},
-  polling: null
+  polling: null,
+  selftestPoll: null
 };
 
 var $ = function (s) { return document.querySelector(s); };
@@ -108,6 +109,36 @@ function current() {
   if (!state.payload) return null;
   var m = state.payload.drives.filter(function (d) { return d.id === state.selected; });
   return m.length ? m[0] : null;
+}
+
+/* ------------------------------------------------------------- self-test polling */
+
+/* While a test runs, only the one drive under test needs re-checking -- refetching
+   /api/drives would re-run smartctl against every disk on the machine on every tick. */
+function refreshSelftest() {
+  var d = current();
+  if (!d) return;
+  fetch("/api/selftest?drive=" + encodeURIComponent(d.id))
+    .then(function (r) { return r.json(); })
+    .then(function (res) {
+      if (res.error || !res.drive) return;
+      var idx = -1;
+      state.payload.drives.forEach(function (x, i) { if (x.id === d.id) idx = i; });
+      if (idx === -1) return;
+      state.payload.drives[idx] = res.drive;
+      render();
+    });
+}
+
+function ensureSelftestPoll() {
+  var d = current();
+  var running = d && d.selftests && d.selftests.status && d.selftests.status.running;
+  if (running && !state.selftestPoll) {
+    state.selftestPoll = setInterval(refreshSelftest, 10000);
+  } else if (!running && state.selftestPoll) {
+    clearInterval(state.selftestPoll);
+    state.selftestPoll = null;
+  }
 }
 
 /* ------------------------------------------------------------------ sidebar */
@@ -750,7 +781,7 @@ function confirmRun(box, acts, run, d, t) {
       c.appendChild(el("div", "confirm-note good",
         res.name + " self-test started. Its progress appears above; the result lands in the "
         + "history below when it finishes."));
-      setTimeout(load, 2000);
+      setTimeout(refreshSelftest, 2000);
     }).catch(function (e) {
       while (c.firstChild) c.removeChild(c.firstChild);
       c.appendChild(el("div", "confirm-note bad", String(e)));
@@ -765,6 +796,33 @@ function confirmRun(box, acts, run, d, t) {
   box.appendChild(c);
 }
 
+function progressBlock(s) {
+  var box = el("div", "selftest-progress");
+  box.appendChild(el("div", "card-label", "Test running"));
+  var track = el("div", "progress");
+  var bar = el("div", "progress-bar");
+  bar.style.width = Math.max(0, Math.min(100, s.status.progress_percent || 0)) + "%";
+  track.appendChild(bar);
+  box.appendChild(track);
+  var eta = s.status.eta_minutes
+    ? " · about " + s.status.eta_minutes + " min remaining"
+    : "";
+  box.appendChild(el("div", "progress-meta", s.status.progress_percent + "% complete" + eta));
+  box.appendChild(el("div", "card-note",
+    "A self-test is in progress. It runs inside the drive — you can keep using the disk, "
+    + "and unplugging only pauses it. This updates itself every 10 seconds."));
+  return box;
+}
+
+function resultBlock(s) {
+  var box = el("div", "selftest-result " + (s.status.band || "info"));
+  box.appendChild(el("div", "card-label", "Last result"));
+  box.appendChild(el("div", "result-verdict", s.status.verdict || s.status.string || "—"));
+  box.appendChild(el("div", "result-raw", "smartctl: " + (s.status.string || "—")));
+  if (s.status.explanation) box.appendChild(el("div", "result-explain", s.status.explanation));
+  return box;
+}
+
 function renderSelfTests(d, host) {
   var s = d.selftests || {};
 
@@ -776,13 +834,17 @@ function renderSelfTests(d, host) {
     return;
   }
 
+  if (s.summary) {
+    var sum = el("div", "notice" + (s.status && s.status.band === "red" ? " warn" : ""));
+    sum.appendChild(el("h3", null, "State of the disk"));
+    sum.appendChild(el("div", null, s.summary));
+    host.appendChild(sum);
+  }
+
   if (s.status) {
     host.appendChild(el("div", "section-title", "Current state"));
-    var cards = el("div", "cards");
     if (s.status.running) {
-      cards.appendChild(card("Test running", (100 - s.status.remaining_percent) + "%", "info",
-        "A self-test is in progress. It runs inside the drive — you can keep using the disk, "
-        + "and unplugging only pauses it."));
+      host.appendChild(progressBlock(s));
       var stop = el("div", "step-actions");
       stop.appendChild(btn("Abort test", "", function () {
         fetch("/api/selftest", {
@@ -792,14 +854,14 @@ function renderSelfTests(d, host) {
         }).then(function (r) { return r.json(); }).then(function (res) {
           toast(host, res.error || "Self-test aborted. The drive simply stops scanning.",
                 !!res.error);
-          setTimeout(load, 1500);
+          setTimeout(refreshSelftest, 1500);
         });
       }));
-      cards.appendChild(stop);
+      host.appendChild(stop);
     } else {
-      cards.appendChild(card("Last result", s.status.string || "—",
-        s.status.passed === false ? "red" : "green", ""));
+      host.appendChild(resultBlock(s));
     }
+    var cards = el("div", "cards");
     cards.appendChild(card("Tests logged", s.count, "info",
       s.error_count ? s.error_count + " of them recorded errors." : "None recorded errors."));
     host.appendChild(cards);
@@ -855,8 +917,10 @@ function renderSelfTests(d, host) {
   s.log.forEach(function (e) {
     var r = el("tr");
     r.appendChild(el("td", null, e.type || "-"));
-    var res = el("td", null, e.status || "-");
+    var res = el("td");
+    res.appendChild(document.createTextNode(e.status || "-"));
     if (e.passed === false) res.style.color = "var(--red)";
+    if (e.explanation) res.appendChild(el("div", "hist-explain", e.explanation));
     r.appendChild(res);
     r.appendChild(el("td", null, num(e.hours)));
     r.appendChild(el("td", null, e.hours_ago === null || e.hours_ago === undefined
@@ -883,6 +947,7 @@ function render() {
   if (!state.payload) return;
   writeHash();
   renderSidebar();
+  ensureSelftestPoll();
 
   var host = $("#content");
   host.innerHTML = "";

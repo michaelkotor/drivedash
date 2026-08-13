@@ -63,9 +63,9 @@
   },
   "self_test": {
    "status": {
-    "value": 0,
-    "string": "completed without error",
-    "passed": true
+    "value": 121,
+    "string": "Completed: read failure",
+    "passed": false
    },
    "polling_minutes": {
     "short": 2,

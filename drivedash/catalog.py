@@ -601,3 +601,88 @@ CAPPED = tuple(p.key for p in (NVME_PARAMS + ATA_PARAMS) if p.cap)
 def params_for_kind(kind):
     src = NVME_PARAMS if kind == "nvme" else ATA_PARAMS
     return [p for p in src if kind in p.kind_scope]
+
+
+# --------------------------------------------------------------------------- self-tests
+
+# The ATA SELF-TEST EXECUTION STATUS byte packs its result code into the high nibble
+# (value >> 4) -- 0x79 (121), for instance, has high nibble 7, matching smartctl's own
+# "Completed: read failure" for the same code. `match` is the substring fallback used when
+# the code itself is not recognised.
+SelftestResult = namedtuple("SelftestResult", "code label band match explanation verdict")
+
+SELFTEST_RESULTS = (
+    SelftestResult(
+        0, "Completed without error", GREEN, "without error",
+        "The test ran to completion and the drive found nothing wrong in what it checked.",
+        "This test found no problems."),
+    SelftestResult(
+        1, "Aborted by host", INFO, "aborted",
+        "Something on this machine -- an abort request, another tool, or a reboot -- stopped "
+        "the test before it finished. The drive itself had not reported a problem up to that "
+        "point.",
+        "The test was stopped before it reached a result."),
+    SelftestResult(
+        2, "Interrupted by a reset", INFO, "interrupted",
+        "The test was interrupted by a hardware or software reset -- typically the drive "
+        "losing power or the bus resetting mid-test -- rather than by anything the test "
+        "itself found.",
+        "The test did not finish because of a reset, not a problem it found."),
+    SelftestResult(
+        3, "Fatal or unknown error", RED, "fatal",
+        "The drive could not complete the test and does not say why. Treat this as a "
+        "failure until a repeat test says otherwise.",
+        "The test could not run to completion."),
+    SelftestResult(
+        4, "Unknown test element failed", RED, "unknown test element",
+        "One stage of the test failed, but the drive does not identify which. Re-running "
+        "the test can narrow it down.",
+        "Part of the test failed."),
+    SelftestResult(
+        5, "Electrical element failed", RED, "electrical",
+        "The drive's own electronics failed a stage of the test -- this points at the "
+        "controller board, not the magnetic media.",
+        "The drive's electronics failed part of the test."),
+    SelftestResult(
+        6, "Servo (mechanical) element failed", RED, "servo",
+        "The drive's head-positioning mechanism failed a stage of the test -- a mechanical "
+        "fault, not a data problem.",
+        "The drive's head-positioning mechanism failed part of the test."),
+    SelftestResult(
+        7, "Read element failed", RED, "read failure",
+        "The drive tried to read part of its own surface and could not. This is a real "
+        "read failure found by the drive's own firmware.",
+        "The drive found data it could not read."),
+    SelftestResult(
+        8, "Handling damage", RED, "handling damage",
+        "The drive detected damage consistent with rough handling, such as shock while "
+        "running.",
+        "The drive reports damage consistent with rough handling."),
+    SelftestResult(
+        15, "In progress", INFO, "in progress",
+        "The test had not finished at the time this was recorded.",
+        "This test was still running."),
+)
+
+
+def selftest_result(value, string):
+    """What a self-test execution status actually means, for the UI's explanation and verdict.
+
+    An unrecognised code falls back to a case-insensitive substring match against smartctl's
+    own string, and then to an INFO passthrough of that string -- an unrecognised result must
+    never raise or invent an explanation.
+    """
+    if isinstance(value, int) and not isinstance(value, bool):
+        code = value >> 4
+        for r in SELFTEST_RESULTS:
+            if r.code == code:
+                return r
+    if string:
+        low = string.lower()
+        for r in SELFTEST_RESULTS:
+            if r.match in low:
+                return r
+    return SelftestResult(None, string or "Unknown result", INFO, "",
+                          "DriveDash does not recognise this self-test result; shown exactly "
+                          "as the drive reported it.",
+                          string or "Unrecognised self-test result.")

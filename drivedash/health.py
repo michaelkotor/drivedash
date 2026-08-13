@@ -350,6 +350,7 @@ def _selftests(doc, kind, poh, dev, dtype):
         "supported": False, "unsupported_reason": None, "types": [],
         "status": None, "count": 0, "error_count": 0, "log": [],
         "last": None, "last_extended": None, "coverage_note": None, "commands": [],
+        "summary": None,
     }
 
     if kind == "nvme":
@@ -392,25 +393,46 @@ def _selftests(doc, kind, poh, dev, dtype):
 
         status = st.get("status") or {}
         remaining = status.get("remaining_percent")
+        running = remaining is not None
         out["status"] = {
             "string": status.get("string"),
             "passed": status.get("passed"),
-            "running": remaining is not None,
+            "running": running,
             "remaining_percent": remaining,
+            "progress_percent": (100 - remaining) if running else None,
+            "eta_minutes": None,
+            "band": None, "explanation": None, "verdict": None,
         }
+        if running:
+            # smartctl does not report which test type is currently running, so the ETA is
+            # anchored to the extended test's duration -- the only one long enough for an ETA
+            # to matter; short and conveyance tests finish in a couple of minutes regardless.
+            ext_minutes = polling.get("extended")
+            if ext_minutes:
+                out["status"]["eta_minutes"] = int(round(ext_minutes * remaining / 100.0))
+        else:
+            r = C.selftest_result(status.get("value"), status.get("string"))
+            out["status"]["band"] = r.band
+            out["status"]["explanation"] = r.explanation
+            out["status"]["verdict"] = r.verdict
 
         std = (doc.get("ata_smart_self_test_log") or {}).get("standard") or {}
         out["count"] = std.get("count") or 0
         out["error_count"] = std.get("error_count_total") or 0
         for e in (std.get("table") or []):
             hours = e.get("lifetime_hours")
+            estatus = e.get("status") or {}
+            r = C.selftest_result(estatus.get("value"), estatus.get("string"))
             out["log"].append({
                 "type": (e.get("type") or {}).get("string"),
-                "status": (e.get("status") or {}).get("string"),
-                "passed": (e.get("status") or {}).get("passed"),
+                "status": estatus.get("string"),
+                "passed": estatus.get("passed"),
                 "hours": hours,
                 "hours_ago": (poh - hours) if (poh is not None and hours is not None) else None,
                 "lba": (e.get("lba_first_failure")),
+                "band": r.band,
+                "explanation": r.explanation,
+                "verdict": r.verdict,
             })
 
     if out["log"]:
@@ -437,6 +459,22 @@ def _selftests(doc, kind, poh, dev, dtype):
             out["coverage_note"] = (
                 "This drive has never run a self-test. An extended test is the strongest "
                 "read-only check available and needs no special software.")
+
+        # The short answer the ticket asks for: a running test outranks everything, a bad
+        # result outranks a coverage gap, and a clean result must not oversell itself when
+        # the surface has never actually been fully read.
+        stt = out["status"]
+        if stt and stt["running"]:
+            out["summary"] = ("A self-test is running (%d%% complete). Check back for the "
+                              "result." % stt["progress_percent"])
+        elif stt and stt["band"] and stt["band"] != C.GREEN:
+            out["summary"] = stt["verdict"]
+        elif not out["last_extended"] and out["coverage_note"]:
+            out["summary"] = out["coverage_note"]
+        elif stt and stt["verdict"]:
+            out["summary"] = stt["verdict"]
+        else:
+            out["summary"] = out["coverage_note"]
 
     return out
 
