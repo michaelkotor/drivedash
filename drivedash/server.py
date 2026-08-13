@@ -151,6 +151,30 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             return 500, {"error": str(e)}
 
+    def _selftest_status(self, drive_id):
+        """One drive's self-test status, for the poll loop that watches a running test.
+
+        Collects only the requested drive rather than re-running collect_all against every
+        disk on the machine, which is what GET /api/drives would do on every tick.
+        """
+        if not drive_id:
+            return 400, {"error": "Missing drive id."}
+        try:
+            smartctl = collect.find_smartctl()
+            disks = collect.list_disks()
+        except Exception as e:
+            return 500, {"error": str(e)}
+
+        match = [d for d in disks if d["id"] == drive_id]
+        if not match:
+            return 400, {"error": "No such drive on this machine."}
+
+        try:
+            drive = collect.collect_one(smartctl, match[0])
+        except Exception as e:
+            return 500, {"error": str(e)}
+        return 200, {"drive": _analyze(drive)}
+
     def do_POST(self):
         if not self._host_ok():
             self._send(403, json.dumps({"error": "forbidden"}).encode("utf-8"))
@@ -193,6 +217,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(503, json.dumps({"error": str(e)}).encode("utf-8"))
             except Exception as e:
                 self._send(500, json.dumps({"error": str(e)}).encode("utf-8"))
+            return
+
+        if path == "/api/selftest":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            drive_id = (qs.get("drive") or [""])[0]
+            code, resp = self._selftest_status(drive_id)
+            self._send(code, json.dumps(resp).encode("utf-8"))
             return
 
         if path == "/api/verify":

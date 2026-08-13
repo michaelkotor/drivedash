@@ -71,6 +71,14 @@ class CatalogueIntegrity(unittest.TestCase):
                 self.assertIn(p.band_of(v, ctx), (C.GREEN, C.YELLOW, C.RED),
                               "%s: value %s fell through every band" % (p.key, v))
 
+    def test_every_selftest_result_is_complete(self):
+        for r in C.SELFTEST_RESULTS:
+            self.assertTrue(r.label.strip(), "%s: no label" % (r.code,))
+            self.assertTrue(r.explanation.strip(), "%s: no explanation" % (r.code,))
+            self.assertTrue(r.verdict.strip(), "%s: no verdict" % (r.code,))
+            self.assertIn(r.band, (C.GREEN, C.YELLOW, C.RED, C.INFO),
+                         "%s: band %r is not a real band" % (r.code, r.band))
+
 
 class Normalization(unittest.TestCase):
     """The percentage column must reproduce DriveDx's arithmetic exactly."""
@@ -307,6 +315,35 @@ class SelfTests(unittest.TestCase):
         self.assertFalse(s["supported"])
         self.assertIn("does not implement", s["unsupported_reason"])
         self.assertEqual(s["log"], [])
+        self.assertIsNone(s["status"])
+        self.assertIsNone(s["summary"])
+
+    def test_running_test_reports_progress_and_eta(self):
+        s = analyze_fixture("hdd-selftest-running.json")["selftests"]
+        self.assertTrue(s["status"]["running"])
+        self.assertEqual(s["status"]["remaining_percent"], 40)
+        self.assertEqual(s["status"]["progress_percent"], 60)
+        # fixture: extended polling_minutes 183, 40% remaining -> round(183 * 0.4)
+        self.assertEqual(s["status"]["eta_minutes"], 73)
+        self.assertIn("60%", s["summary"])
+
+    def test_failed_result_carries_a_red_band_and_explanation(self):
+        s = analyze_fixture("hdd-failed.json")["selftests"]
+        self.assertEqual(s["status"]["band"], C.RED)
+        self.assertIn("read", s["status"]["explanation"].lower())
+        self.assertEqual(s["log"][0]["band"], C.RED)
+        self.assertIn("read", s["log"][0]["explanation"].lower())
+
+    def test_clean_result_carries_a_green_band_and_verdict(self):
+        s = analyze_fixture("hdd-clean.json")["selftests"]
+        self.assertEqual(s["status"]["band"], C.GREEN)
+        self.assertTrue(s["status"]["verdict"])
+        self.assertEqual(s["summary"], s["status"]["verdict"])
+
+    def test_shorts_only_summary_flags_the_coverage_gap_not_a_clean_bill(self):
+        s = analyze_fixture("hdd-shorts-only.json")["selftests"]
+        self.assertEqual(s["summary"], s["coverage_note"])
+        self.assertIn("never actually been read", s["summary"])
 
 
 class SatSmartDriver(unittest.TestCase):
@@ -597,6 +634,17 @@ class Robustness(unittest.TestCase):
     def test_booleans_are_not_treated_as_numbers(self):
         bands = [C.Band(C.GREEN, None, 1, "x"), C.Band(C.RED, 1, None, "y")]
         self.assertEqual(C.band_for(bands, True), C.INFO)
+
+    def test_unrecognised_selftest_code_falls_back_to_the_raw_string(self):
+        # high nibble 10 -- not one of the codes SELFTEST_RESULTS knows, and the string
+        # does not match any of their substrings either.
+        r = C.selftest_result(160, "Vendor-specific pending code")
+        self.assertEqual(r.band, C.INFO)
+        self.assertEqual(r.verdict, "Vendor-specific pending code")
+
+    def test_missing_selftest_status_does_not_raise(self):
+        r = C.selftest_result(None, None)
+        self.assertEqual(r.band, C.INFO)
 
     def test_one_unanalysable_drive_does_not_blank_the_others(self):
         from drivedash import server

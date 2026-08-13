@@ -62,7 +62,8 @@ def attr(aid, raw, value=100, worst=None, thresh=None, raw_string=None):
 
 
 def doc(model, attrs, rpm=7200, temp=34, passed=True, serial="DEMO-0000-0001",
-        capacity=4000787030016, errors=0, selftest=None, selftest_supported=True):
+        capacity=4000787030016, errors=0, selftest=None, selftest_supported=True,
+        selftest_status=None):
     return {
         "json_format_version": [1, 0],
         "smartctl": {"version": [7, 5], "exit_status": 0, "messages": []},
@@ -87,7 +88,8 @@ def doc(model, attrs, rpm=7200, temp=34, passed=True, serial="DEMO-0000-0001",
                 "status": {"value": 0, "string": "was never started"},
                 "completion_seconds": 11040},
             "self_test": {
-                "status": {"value": 0, "string": "completed without error", "passed": True},
+                "status": selftest_status or {
+                    "value": 0, "string": "completed without error", "passed": True},
                 "polling_minutes": {"short": 2, "extended": 183, "conveyance": 3}},
             "capabilities": {
                 "values": [113, 3],
@@ -184,7 +186,8 @@ FIXTURES = {
         selftest=[{"type": {"value": 2, "string": "Extended offline"},
                    "status": {"value": 121, "string": "Completed: read failure",
                               "passed": False, "remaining_percent": 30},
-                   "lifetime_hours": 11990}]),
+                   "lifetime_hours": 11990}],
+        selftest_status={"value": 121, "string": "Completed: read failure", "passed": False}),
 
     # SATA SSD: proves the ata-ssd kind and the attribute-231 lifetime gauge.
     "ssd-sata-worn.json": doc(
@@ -201,6 +204,11 @@ FIXTURES = {
         selftest=[{"type": {"value": 1, "string": "Short offline"},
                    "status": {"value": 0, "string": "Completed without error", "passed": True},
                    "lifetime_hours": 31 - (i // 3)} for i in range(8)]),
+
+    # An extended self-test in progress: nothing else exercises the running branch.
+    "hdd-selftest-running.json": doc(
+        "WDC WD40EFRX-68N32N0", base_attrs(), serial="DEMO-0000-0012",
+        selftest_status={"value": 249, "string": "in progress", "remaining_percent": 40}),
 
     # A drive that reports no self-test support at all.
     "hdd-no-selftest.json": doc(
